@@ -26,9 +26,10 @@ All prices, changes and volatility data are **live** from the CoinGecko API.
 
 ## ☀️ Solana integration
 
-- **Solana Pay in SplitPay** — every participant can drop in a Solana wallet address; the app generates standard **Solana Pay transfer links** (`solana:<address>?amount=…&spl-token=…`) for native SOL and SPL tokens (USDC, USDT), payable straight from Phantom/Solflare or any Solana Pay wallet
-- **Solana-native UX** — payments settle on Solana rails; token amounts are quoted from live CoinGecko prices so friends can settle an $85 dinner in USDC or SOL with one tap
-- **Solana-ready data model** — receipts, gifts and goals all store Solana-compatible amounts & mint references, ready to be wired to on-chain settlement
+- **Real Devnet transactions in SplitPay** — connect your Phantom/Solflare wallet, and each participant gets a **"Kirim via Phantom"** button: the app builds a real Solana transaction (native SOL transfer, or SPL transfer of devnet USDC with automatic associated-token-account creation), signs it in the wallet, sends it to **Solana Devnet**, confirms it, and shows the transaction on Solana Explorer
+- **Solana Pay links** — participants without a connected wallet get standard Solana Pay URIs (`solana:<address>?amount=…&spl-token=…`) for manual payment from any Solana wallet
+- **Why CoinGecko + Solana together** — the bill is a USD figure; CoinGecko converts it into an exact SOL/USDC amount *at payment time*, and Solana executes it. After the transaction confirms, the payment is automatically saved as a CryptoReceipt with the fiat value derived from the live price — one flow where neither the price oracle nor the chain is optional
+- **Devnet-first for judges** — no real funds needed: get devnet SOL from the [Solana faucet](https://faucet.solana.com/) and devnet USDC from [Circle's faucet](https://faucet.circle.com/) (mint `4zMMC9rZR5CDhfYqiz8wc7Ufre7CAeu8Zhkopx6PLn7A`), switch Phantom to Devnet, and the whole flow runs end-to-end
 
 ## 🛠 Tech & architecture
 

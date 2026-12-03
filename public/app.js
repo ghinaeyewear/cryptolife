@@ -145,6 +145,7 @@ async function SplitPay(el) {
     const n = Math.min(8, Math.max(1, +$("#splitn").value || 1));
     const share = amount / n;
     let rows = "", miss = [];
+    const payJobs = [];
     const SPL_MINTS = { "usd-coin": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "tether": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" };
     [...$("#ppl").children].forEach((child, i) => {
       const nm = $(".sp-name", child).value || "Orang " + (i + 1);
@@ -163,6 +164,12 @@ async function SplitPay(el) {
           pay = `solana:${addr}?label=${encodeURIComponent(nm)}`;
         }
       }
+      const canPay = addr && qty != null && (opt.dataset.sym === "SOL" || opt.value === "usd-coin");
+      if (canPay) {
+        const mint = opt.value === "usd-coin" ? window.CL.DEVNET_USDC : null;
+        payJobs.push({ i, nm, qty: qty.toPrecision(6), sym: opt.dataset.sym, mint, recipient: addr });
+        rows += `<div class="kv"><span class="mini">Bayar onchain (Devnet)</span><button class="btn" style="padding:6px 12px;font-size:12px" data-pay="${i}">Kirim ${H(opt.dataset.sym)} via Phantom →</button><div id="pay-status-${i}" class="mini" style="margin-top:6px"></div></div>`;
+      }
       rows += `<div class="kv"><span>${H(nm)} · ${H(opt.dataset.name)}</span><span class="num">${qty != null ? qty.toPrecision(5) + " " + H(opt.dataset.sym) : "?"} <span class="mini">(${usd2(share)})</span></span></div>`
         + (pay ? `<div class="kv"><span class="mini">Solana Pay · ${H(nm)}</span><a href="${H(pay)}" style="color:var(--mint);font-size:12px;word-break:break-all">${H(pay.slice(0, 60))}…</a></div>` : "");
     });
@@ -171,7 +178,28 @@ async function SplitPay(el) {
       <div class="kv"><span>Per orang</span><span class="num">${usd2(share)}</span></div>
       ${rows}
       ${miss.length ? `<div class="err" style="margin-top:12px">Harga ${H(miss.join(", "))} tidak tersedia.</div>`
-        : `<p class="hint" style="margin-top:12px">Klik link Solana Pay untuk bayar langsung dari wallet Solana (Phantom, Solflare, dst). Estimasi dari harga spot CoinGecko — likuiditas & slippage belum termasuk.</p>`}`;
+        : `<p class="hint" style="margin-top:12px">Klik <b>Kirim via Phantom</b> untuk eksekusi transaksi nyata di Solana <b>Devnet</b> (nominal di-quote dari harga CoinGecko saat itu). Link Solana Pay tetap tersedia untuk pembayaran manual.</p>`}`;
+
+    const symPrice = (sym) => priceOf(list, sym === "SOL" ? "solana" : "usd-coin");
+    $("#spout").querySelectorAll("[data-pay]").forEach((b) => b.addEventListener("click", async () => {
+      const job = payJobs[+b.dataset.pay];
+      const st = $("#pay-status-" + job.i);
+      if (!solAddr()) { st.innerHTML = `<span class="bad">Connect wallet dulu.</span>`; return; }
+      b.disabled = true;
+      st.innerHTML = `<span class="mini">Menunggu konfirmasi Phantom…</span>`;
+      try {
+        const res = await window.CL.pay({ payerPk: solAddr(), recipient: job.recipient, qtyUi: job.qty, sym: job.sym, mint: job.mint });
+        st.innerHTML = `<span class="ok">✓ ${H(res.kind)} terkirim!</span> <a href="${H(res.explorer)}" target="_blank" style="color:var(--mint);font-size:12px">Lihat di Explorer →</a>`;
+        b.textContent = "✓ Terbayar";
+        try {
+          const p = symPrice(job.sym);
+          await apiSend("/receipts", "POST", { title: "SplitPay — " + job.nm, coin: job.sym === "SOL" ? "solana" : "usd-coin", coin_name: job.sym, amount: +job.qty, fiat_value: p != null ? (+job.qty) * p : 0, vs_currency: "usd" });
+        } catch {}
+      } catch (e) {
+        st.innerHTML = `<span class="bad">Gagal: ${H(e.message || e)}</span>`;
+        b.disabled = false;
+      }
+    }));
   });
 }
 

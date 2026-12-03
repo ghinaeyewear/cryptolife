@@ -128,6 +128,7 @@ async function SplitPay(el) {
       d.innerHTML = `<div class="row">
         <div class="field"><label>Orang ${i + 1}</label><input class="sp-name" value="${H(names[i])}"></div>
         <div class="field"><label>Token yang dipakai</label><select class="sp-coin"></select></div>
+        <div class="field"><label>Alamat Solana (opsional)</label><input class="sp-sol" placeholder="Alamat wallet Solana penerima"></div>
       </div>`;
       ppl.appendChild(d);
       fillCoinSelect($(".sp-coin", d));
@@ -142,20 +143,33 @@ async function SplitPay(el) {
     const n = Math.min(8, Math.max(1, +$("#splitn").value || 1));
     const share = amount / n;
     let rows = "", miss = [];
+    const SPL_MINTS = { "usd-coin": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "tether": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB" };
     [...$("#ppl").children].forEach((child, i) => {
       const nm = $(".sp-name", child).value || "Orang " + (i + 1);
       const opt = $(".sp-coin", child).selectedOptions[0];
+      const addr = ($(".sp-sol", child).value || "").trim();
       const price = priceOf(list, opt.value);
       if (price == null) miss.push(opt.value);
       const qty = price != null ? share / price : null;
-      rows += `<div class="kv"><span>${H(nm)} · ${H(opt.dataset.name)}</span><span class="num">${qty != null ? qty.toPrecision(5) + " " + H(opt.dataset.sym) : "?"} <span class="mini">(${usd2(share)})</span></span></div>`;
+      let pay = "";
+      if (addr && qty != null) {
+        if (/^SOL$/i.test(opt.dataset.sym)) {
+          pay = `solana:${addr}?amount=${qty.toPrecision(6)}&label=${encodeURIComponent(nm)}`;
+        } else if (SPL_MINTS[opt.value]) {
+          pay = `solana:${addr}?spl-token=${SPL_MINTS[opt.value]}&amount=${qty.toPrecision(6)}&label=${encodeURIComponent(nm)}`;
+        } else {
+          pay = `solana:${addr}?label=${encodeURIComponent(nm)}`;
+        }
+      }
+      rows += `<div class="kv"><span>${H(nm)} · ${H(opt.dataset.name)}</span><span class="num">${qty != null ? qty.toPrecision(5) + " " + H(opt.dataset.sym) : "?"} <span class="mini">(${usd2(share)})</span></span></div>`
+        + (pay ? `<div class="kv"><span class="mini">Solana Pay · ${H(nm)}</span><a href="${H(pay)}" style="color:var(--mint);font-size:12px;word-break:break-all">${H(pay.slice(0, 60))}…</a></div>` : "");
     });
     $("#spout").innerHTML = `
       <div class="kv"><span>Total</span><span class="num">${usd2(amount)}</span></div>
       <div class="kv"><span>Per orang</span><span class="num">${usd2(share)}</span></div>
       ${rows}
       ${miss.length ? `<div class="err" style="margin-top:12px">Harga ${H(miss.join(", "))} tidak tersedia.</div>`
-        : `<p class="hint" style="margin-top:12px">Estimasi dari harga spot CoinGecko. Likuiditas & slippage belum termasuk.</p>`}`;
+        : `<p class="hint" style="margin-top:12px">Klik link Solana Pay untuk bayar langsung dari wallet Solana (Phantom, Solflare, dst). Estimasi dari harga spot CoinGecko — likuiditas & slippage belum termasuk.</p>`}`;
   });
 }
 

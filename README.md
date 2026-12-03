@@ -24,6 +24,12 @@ CryptoLife is a consumer web app built for the **Superteam Earn — Long Tail tr
 
 All prices, changes and volatility data are **live** from the CoinGecko API.
 
+## ☀️ Solana integration
+
+- **Solana Pay in SplitPay** — every participant can drop in a Solana wallet address; the app generates standard **Solana Pay transfer links** (`solana:<address>?amount=…&spl-token=…`) for native SOL and SPL tokens (USDC, USDT), payable straight from Phantom/Solflare or any Solana Pay wallet
+- **Solana-native UX** — payments settle on Solana rails; token amounts are quoted from live CoinGecko prices so friends can settle an $85 dinner in USDC or SOL with one tap
+- **Solana-ready data model** — receipts, gifts and goals all store Solana-compatible amounts & mint references, ready to be wired to on-chain settlement
+
 ## 🛠 Tech & architecture
 
 - **Frontend:** vanilla HTML/CSS/JS single-page app (hash routing), custom dark "mint" design — no frameworks, no build step

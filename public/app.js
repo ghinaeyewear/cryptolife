@@ -114,6 +114,11 @@ async function SplitPay(el) {
       </div>
       <div id="ppl"></div>
       <button class="btn primary" id="calc">Hitung pembagian</button>
+      <div class="hint" style="margin-top:10px;font-size:12px">
+        💠 Pilih token <b>USDC</b> atau <b>SOL</b> per peserta untuk eksekusi transaksi nyata di Solana Devnet.
+        Butuh test dana? <a href="https://faucet.solana.com" target="_blank" style="color:var(--mint,#43e6a0)">faucet.solana.com</a> (SOL) ·
+        <a href="https://faucet.circle.com" target="_blank" style="color:var(--mint,#43e6a0)">faucet.circle.com</a> (USDC devnet).
+      </div>
     </div>
     <div><div class="panel out" id="spout"><div class="empty">Isi form lalu klik “Hitung pembagian”.</div></div></div>
   </div>`;
@@ -188,7 +193,7 @@ async function SplitPay(el) {
       b.disabled = true;
       st.innerHTML = `<span class="mini">Menunggu konfirmasi Phantom…</span>`;
       try {
-        const res = await window.CL.pay({ payerPk: solAddr(), recipient: job.recipient, qtyUi: job.qty, sym: job.sym, mint: job.mint });
+        const res = await window.CL.pay({ payerPk: solAddr(), recipient: job.recipient, qtyUi: job.qty, sym: job.sym, mint: job.mint, onStep: (s) => { st.innerHTML = `<span class="mini">${H(s)}</span>`; } });
         st.innerHTML = `<span class="ok">✓ ${H(res.kind)} terkirim!</span> <a href="${H(res.explorer)}" target="_blank" style="color:var(--mint);font-size:12px">Lihat di Explorer →</a>`;
         b.textContent = "✓ Terbayar";
         try {
@@ -562,38 +567,18 @@ function route() {
   window.scrollTo(0, 0);
 }
 
-/* ---------- Solana wallet ---------- */
-function solProvider() { return (window.phantom && window.phantom.solana) || window.solana || window.solflare || null; }
+/* ---------- Solana wallet (UI in solana.js) ---------- */
 function solAddr() { return localStorage.getItem("cl_sol_addr") || ""; }
-function solUpdateBtn() {
-  const b = document.getElementById("sol-btn");
-  if (!b) return;
+window.addEventListener("soladdr", () => { try { route(); } catch {} });
+window.addEventListener("load", async () => {
   const a = solAddr();
-  b.textContent = a ? a.slice(0, 4) + "\u2026" + a.slice(-4) : "Connect Wallet";
-  if (a) b.classList.add("primary"); else b.classList.remove("primary");
-}
-async function solConnect() {
-  const p = solProvider();
-  if (!p) {
-    alert("Tidak menemukan wallet Solana di browser ini.\n\nInstall Phantom (phantom.app) atau Solflare (solflare.com), lalu muat ulang halaman.");
-    return;
-  }
+  if (!a || !window.CL) return;
   try {
-    const res = await p.connect();
-    const pk = (res && res.publicKey) || p.publicKey;
-    localStorage.setItem("cl_sol_addr", pk && pk.toString ? pk.toString() : "");
-    solUpdateBtn();
-    document.dispatchEvent(new CustomEvent("soladdr"));
-  } catch (e) { /* user rejected */ }
-}
-(function solInit() {
-  const b = document.getElementById("sol-btn");
-  if (b) b.addEventListener("click", solConnect);
-  solUpdateBtn();
-  if (solAddr() && solProvider() && solProvider().connect) {
-    Promise.resolve(solProvider().connect({ onlyIfTrusted: true })).then(() => solUpdateBtn()).catch(() => {});
-  }
-})();
+    const bal = await window.CL.getBalance(a);
+    const b = document.getElementById("sol-btn");
+    if (b && b.dataset.connected) b.title = "Balance: " + (bal / 1e9).toFixed(4) + " SOL";
+  } catch {}
+});
 
 addEventListener("hashchange", route);
 route();

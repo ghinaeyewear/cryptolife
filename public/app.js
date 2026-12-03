@@ -132,10 +132,12 @@ async function SplitPay(el) {
       </div>`;
       ppl.appendChild(d);
       fillCoinSelect($(".sp-coin", d));
+      if (i === 0 && solAddr()) $(".sp-sol", d).value = solAddr();
     }
   };
   await renderPpl();
   $("#splitn").addEventListener("change", renderPpl);
+  document.addEventListener("soladdr", () => { const f = $("#ppl .sp-sol"); if (f && solAddr()) f.value = solAddr(); });
   $("#calc").addEventListener("click", async () => {
     const list = await coins();
     const amount = +$("#sp-amount").value;
@@ -531,5 +533,39 @@ function route() {
   (ROUTES[path] || Home)($("#view")).catch((e) => { $("#view").innerHTML = `<div class="err">Terjadi kesalahan: ${H(e.message)}</div>`; });
   window.scrollTo(0, 0);
 }
+
+/* ---------- Solana wallet ---------- */
+function solProvider() { return (window.phantom && window.phantom.solana) || window.solana || window.solflare || null; }
+function solAddr() { return localStorage.getItem("cl_sol_addr") || ""; }
+function solUpdateBtn() {
+  const b = document.getElementById("sol-btn");
+  if (!b) return;
+  const a = solAddr();
+  b.textContent = a ? a.slice(0, 4) + "\u2026" + a.slice(-4) : "Connect Wallet";
+  if (a) b.classList.add("primary"); else b.classList.remove("primary");
+}
+async function solConnect() {
+  const p = solProvider();
+  if (!p) {
+    alert("Tidak menemukan wallet Solana di browser ini.\n\nInstall Phantom (phantom.app) atau Solflare (solflare.com), lalu muat ulang halaman.");
+    return;
+  }
+  try {
+    const res = await p.connect();
+    const pk = (res && res.publicKey) || p.publicKey;
+    localStorage.setItem("cl_sol_addr", pk && pk.toString ? pk.toString() : "");
+    solUpdateBtn();
+    document.dispatchEvent(new CustomEvent("soladdr"));
+  } catch (e) { /* user rejected */ }
+}
+(function solInit() {
+  const b = document.getElementById("sol-btn");
+  if (b) b.addEventListener("click", solConnect);
+  solUpdateBtn();
+  if (solAddr() && solProvider() && solProvider().connect) {
+    Promise.resolve(solProvider().connect({ onlyIfTrusted: true })).then(() => solUpdateBtn()).catch(() => {});
+  }
+})();
+
 addEventListener("hashchange", route);
 route();

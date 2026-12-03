@@ -47,6 +47,8 @@ All prices, changes and volatility data are **live** from the CoinGecko API.
 
 A data-driven assistant that answers in plain Indonesian (or any input) using live CoinGecko data — no hallucinated prices: market summary (`pasar hari ini`), trending, top gainers/losers, price lookup, side-by-side token comparison with momentum/liquidity scoring, risk analysis per coin, and contract-address (CA) onchain risk verdicts (liquidity, wash-trading signals, FDV gap).
 
+- **Bilingual UI (ID/EN)** — a 🌐 language switcher in the header toggles the entire interface (dashboard, all tools, assistant answers, trust disclosures) between Indonesian and English; preference is remembered per browser
+
 ## 🛠 Tech & architecture
 
 - **Frontend:** vanilla HTML/CSS/JS single-page app (hash routing), custom dark "mint" design — no frameworks, no build step

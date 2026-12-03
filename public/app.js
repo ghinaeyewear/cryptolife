@@ -56,17 +56,61 @@ async function fillCoinSelect(sel, extraFirst) {
   return list;
 }
 
-/* ---------- HOME ---------- */
+/* ---------- HOME = MARKET DASHBOARD ---------- */
+const M100_KEY = "cl_m100";
+async function M100() {
+  let d = null;
+  try { d = JSON.parse(sessionStorage.getItem(M100_KEY) || "null"); } catch {}
+  if (d && Date.now() - d.t < 120000) return d.v;
+  const v = await cgFetch("/coins/markets", { vs_currency: "usd", order: "market_cap_desc", per_page: 100, page: 1, price_change_percentage: "24h,7d,30d", sparkline: true });
+  try { sessionStorage.setItem(M100_KEY, JSON.stringify({ t: Date.now(), v })); } catch {}
+  return v;
+}
+function star(id) { const w = JSON.parse(localStorage.getItem("cl_watch") || "[]"); return w.includes(id); }
+function toggleStar(id) {
+  let w = JSON.parse(localStorage.getItem("cl_watch") || "[]");
+  w.includes(id) ? w = w.filter((x) => x !== id) : w.push(id);
+  localStorage.setItem("cl_watch", JSON.stringify(w));
+}
+function starBtn(id) { return `<span class="star" data-star="${H(id)}" title="Watchlist">${star(id) ? "★" : "☆"}</span>`; }
+function sparkSVG(points, w, h, color) {
+  if (!points || points.length < 2) return "";
+  const min = Math.min(...points), max = Math.max(...points), rng = max - min || 1;
+  const pts = points.map((p, i) => ((i / (points.length - 1)) * w).toFixed(1) + "," + (h - 2 - ((p - min) / rng) * (h - 6)).toFixed(1)).join(" ");
+  return `<svg width="${w}" height="${h}" style="display:block"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6"/></svg>`;
+}
+async function chartSVG(coinId, days) {
+  const w = 640, h = 220;
+  const data = await cgFetch("/coins/" + encodeURIComponent(coinId) + "/market_chart", { vs_currency: "usd", days });
+  const prices = data.prices.map((p) => p[1]);
+  if (prices.length < 2) return `<div class="empty">Data grafik tidak tersedia.</div>`;
+  const min = Math.min(...prices), max = Math.max(...prices), rng = max - min || 1;
+  const pts = prices.map((p, i) => ((i / (prices.length - 1)) * w).toFixed(1) + "," + (h - 16 - ((p - min) / rng) * (h - 40)).toFixed(1)).join(" ");
+  const up = prices[prices.length - 1] >= prices[0];
+  const col = up ? "#43e6a0" : "#ff6b6b";
+  return `<svg id="mchart" width="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="display:block">
+    <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2.2" vector-effect="non-scaling-stroke"/>
+    <text x="6" y="14" fill="#888" font-size="11">${usd(min)} — ${usd(max)}</text>
+    <text x="${w - 6}" y="${h - 4}" text-anchor="end" fill="#888" font-size="11">${days} hari</text>
+  </svg>`;
+}
+function coinRowHTML(c, i) {
+  const c24 = c.price_change_percentage_24h;
+  return `<tr><td>${i + 1}</td><td>${starBtn(c.id)}<img src="${H(c.image)}" style="width:18px;height:18px;border-radius:50%;vertical-align:middle;margin-right:6px"><b>${H(c.name)}</b> <span class="mini">${H(c.symbol.toUpperCase())}</span></td>
+    <td class="num">${usd(c.current_price)}</td><td class="num ${cls(c24)}">${pct(c24)}</td>
+    <td class="num">$${(c.market_cap / 1e9).toFixed(2)}B</td>
+    <td class="num">$${((c.total_volume || 0) / 1e9).toFixed(2)}B</td></tr>`;
+}
 async function Home(el) {
   el.innerHTML = `
   <section class="hero">
     <div>
-      <div class="eyebrow">Satu aplikasi · delapan fitur · data live CoinGecko</div>
-      <h1 style="margin-top:10px">Turn your crypto into<br>something you can <em style="color:var(--mint);font-style:normal">actually use</em>.</h1>
-      <p class="lead" style="margin-top:16px">CryptoLife mengubah angka blockchain jadi hal sehari-hari: patungan, struk, hadiah, tabungan, dan rencana liburan — tanpa jargon, tanpa dashboard 10 tab.</p>
+      <div class="eyebrow">Data pasar live CoinGecko · Solana Devnet payments · 8 tools</div>
+      <h1 style="margin-top:10px">Your Crypto Portfolio.<br>One <em style="color:var(--mint);font-style:normal">Intelligent</em> Dashboard.</h1>
+      <p class="lead" style="margin-top:16px">Pantau aset, analisis pasar, dan temukan peluang crypto dalam satu tempat — lengkap dengan asisten data, pembayaran Devnet nyata, dan alat sehari-hari.</p>
       <div class="cta">
-        <a class="btn primary" href="#/splitpay">Coba SplitPay →</a>
-        <a class="btn ghost" href="#/translator">Tanya si Translator</a>
+        <a class="btn primary" href="#/assistant">Tanya AI Assistant →</a>
+        <a class="btn ghost" href="#/splitpay">Coba SplitPay (Devnet)</a>
       </div>
     </div>
     <div class="strip">
@@ -74,6 +118,33 @@ async function Home(el) {
       <div id="ticker"><div class="loading">Mengambil harga…</div></div>
     </div>
   </section>
+
+  <section>
+    <div class="eyebrow">Market Overview</div>
+    <h2 style="margin:6px 0 14px">Kondisi pasar hari ini</h2>
+    <div class="grid g3" id="dash-global"><div class="card loading">Memuat data global…</div></div>
+    <div id="dash-trend" style="margin-top:14px"></div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Movers</div>
+    <h2 style="margin:6px 0 14px">Top Gainers & Top Losers (24 jam)</h2>
+    <div class="split-2" id="dash-movers"><div class="card loading">Menghitung…</div></div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Portfolio Wallet</div>
+    <h2 style="margin:6px 0 14px">Solana wallet kamu</h2>
+    <div id="dash-wallet"><div class="card empty">Belum connect wallet — klik <b>Connect Wallet</b> di atas untuk lihat saldo SOL, daftar token, dan estimasi nilai portfolio dalam USD.</div></div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Prices</div>
+    <h2 style="margin:6px 0 14px">Top 100 by market cap <span class="mini" style="font-weight:400">— klik ☆ untuk watchlist</span></h2>
+    <div class="card" style="overflow:auto"><table id="dash-table"><tr><th>#</th><th>Coin</th><th>Harga</th><th>24 jam</th><th>Market Cap</th><th>Volume 24j</th></tr></table></div>
+    <div id="dash-detail" style="margin-top:16px"></div>
+  </section>
+
   <section>
     <div class="eyebrow">Fitur</div>
     <h2 style="margin:6px 0 18px">Semua yang kamu butuh, dalam satu tempat</h2>
@@ -86,6 +157,8 @@ async function Home(el) {
       </a>`).join("")}
     </div>
   </section>`;
+
+  /* ticker */
   try {
     const list = await coins();
     $("#ticker", el).innerHTML = list.slice(0, 6).map((c) => `
@@ -99,6 +172,249 @@ async function Home(el) {
   } catch (e) {
     $("#ticker", el).innerHTML = `<div class="err" style="margin:12px 16px">Gagal memuat harga: ${H(e.message)}</div>`;
   }
+
+  /* global + trending */
+  (async () => {
+    try {
+      const g = (await cgFetch("/global")).data;
+      const items = [
+        ["Total Market Cap", "$" + (g.total_market_cap.usd / 1e12).toFixed(3) + "T", "24j " + pct(g.market_cap_change_percentage_24h_usd), cls(g.market_cap_change_percentage_24h_usd)],
+        ["Volume 24 jam", "$" + (g.total_volume.usd / 1e9).toFixed(2) + "B", "semua pasar", ""],
+        ["BTC Dominance", (g.market_cap_percentage.btc).toFixed(1) + "%", "ETH " + g.market_cap_percentage.eth.toFixed(1) + "%", ""],
+        ["Aktif", g.active_cryptocurrencies.toLocaleString("en-US") + " koin", g.markets + " market", ""],
+      ];
+      $("#dash-global", el).innerHTML = items.map(([t, v, sub, c]) => `<div class="card"><div class="mini">${t}</div><div class="num" style="font-size:22px;font-weight:700;margin:4px 0">${v}</div><div class="num mini ${c}">${sub}</div></div>`).join("");
+    } catch (e) { $("#dash-global", el).innerHTML = `<div class="err">Gagal memuat global: ${H(e.message)}</div>`; }
+    try {
+      const tr = (await cgFetch("/search/trending")).coins.slice(0, 6);
+      $("#dash-trend", el).innerHTML = `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="mini">🔥 Trending:</span>` +
+        tr.map((x) => `<a class="chip on" href="#/assistant" data-tr="${H(x.item.id)}">${H(x.item.name)} <span class="mini">${x.item.market_cap_rank ? "#" + x.item.market_cap_rank : ""}</span></a>`).join("") + `</div>`;
+    } catch { $("#dash-trend", el).innerHTML = ""; }
+  })();
+
+  /* movers + table */
+  (async () => {
+    try {
+      const m = await M100();
+      const srt = [...m].sort((a, b) => (b.price_change_percentage_24h || 0) - (a.price_change_percentage_24h || 0));
+      const box = (title, arr, up) => `<div class="card"><div style="font-weight:700;margin-bottom:8px">${title}</div><table>` +
+        arr.map((c, i) => `<tr><td>${i + 1}</td><td><img src="${H(c.image)}" style="width:16px;height:16px;border-radius:50%;vertical-align:middle;margin-right:6px">${H(c.name)}</td><td class="num">${usd(c.current_price)}</td><td class="num ${cls(c.price_change_percentage_24h)}">${pct(c.price_change_percentage_24h)}</td></tr>`).join("") + `</table></div>`;
+      $("#dash-movers", el).innerHTML = box("🚀 Top Gainers", srt.slice(0, 5), true) + box("📉 Top Losers", srt.slice(-5).reverse(), false);
+      $("#dash-table", el).innerHTML = `<tr><th>#</th><th>Coin</th><th>Harga</th><th>24 jam</th><th>Market Cap</th><th>Volume 24j</th></tr>` +
+        m.slice(0, 40).map((c, i) => coinRowHTML(c, i)).join("");
+    } catch (e) {
+      $("#dash-movers", el).innerHTML = `<div class="err">Gagal memuat movers: ${H(e.message)}</div>`;
+    }
+    /* star clicks (delegated) */
+    el.addEventListener("click", (e) => {
+      const s = e.target.closest("[data-star]");
+      if (s) { toggleStar(s.dataset.star); s.textContent = star(s.dataset.star) ? "★" : "☆"; }
+      const r = e.target.closest("tr");
+      if (r && !e.target.closest("[data-star]")) {
+        const starEl = r.querySelector("[data-star]");
+        if (starEl) showDetail(starEl.dataset.star);
+      }
+    });
+    const showDetail = async (id) => {
+      const det = $("#dash-detail", el);
+      det.innerHTML = `<div class="card loading">Memuat grafik ${H(id)}…</div>`;
+      try {
+        const m = await M100();
+        const c = m.find((x) => x.id === id);
+        if (!c) { det.innerHTML = `<div class="empty">Coin tidak ditemukan.</div>`; return; }
+        const sp = c.sparkline_in_7d ? c.sparkline_in_7d.price : null;
+        const mini = sp ? sparkSVG(sp, 640, 220, sp[sp.length - 1] >= sp[0] ? "#43e6a0" : "#ff6b6b") : "";
+        det.innerHTML = `<div class="card"><div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><img src="${H(c.image)}" style="width:26px;height:26px;border-radius:50%"><b style="font-size:16px">${H(c.name)}</b> <span class="num ${cls(c.price_change_percentage_24h)}">${pct(c.price_change_percentage_24h)}</span></div><div id="chart-box">${mini}</div>
+          <div style="display:flex;gap:6px;margin-top:10px">${[1, 7, 30, 90].map((d) => `<button class="btn ghost" data-days="${d}" style="padding:5px 10px;font-size:11px">${d}d</button>`).join("")}</div>
+          <div class="mini" style="margin-top:8px">MC $${(c.market_cap / 1e9).toFixed(2)}B · Vol $${((c.total_volume || 0) / 1e9).toFixed(2)}B · 7d ${pct(c.price_change_percentage_7d_in_currency ?? c.price_change_percentage_7d)} · 30d ${pct(c.price_change_percentage_30d_in_currency ?? c.price_change_percentage_30d)} · <a href="#/assistant" style="color:var(--mint)">Tanya AI Assistant soal ${H(c.symbol.toUpperCase())} →</a></div></div>`;
+        det.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", async () => {
+          $("#chart-box", det).innerHTML = `<div class="loading">Memuat grafik ${b.dataset.days} hari…</div>`;
+          $("#chart-box", det).innerHTML = await chartSVG(id, b.dataset.days);
+        }));
+      } catch (e) { det.innerHTML = `<div class="err">${H(e.message)}</div>`; }
+    };
+  })();
+
+  /* wallet portfolio */
+  if (window.CL && solAddr() && window.CL.portfolio) {
+    const box = $("#dash-wallet", el);
+    box.innerHTML = `<div class="card loading">Memuat portfolio ${H(solAddr().slice(0, 6))}…</div>`;
+    try {
+      const pf = await window.CL.portfolio(solAddr());
+      const rows = pf.tokens.map((t) => `<tr><td>${H(t.name)} <span class="mini">${H(t.symbol || "")}</span></td><td class="num">${t.ui}</td><td class="num">${t.price != null ? usd(t.price) : "—"}</td><td class="num">${t.value != null ? usd(t.value) : "—"}</td></tr>`).join("");
+      box.innerHTML = `<div class="card" style="overflow:auto">
+        <div style="font-size:13px;margin-bottom:6px">${H(solAddr().slice(0, 6))}…${H(solAddr().slice(-4))} <span class="tag safe">Devnet</span></div>
+        <div style="font-size:24px;font-weight:700">${usd2(pf.total)}</div><div class="mini" style="margin-bottom:10px">Estimasi nilai portfolio (USD, harga CoinGecko)</div>
+        <table><tr><th>Token</th><th>Jumlah</th><th>Harga</th><th>Nilai</th></tr>
+        <tr><td><b>Solana</b> <span class="mini">SOL</span></td><td class="num">${pf.sol.toFixed(4)}</td><td class="num">${pf.solPrice != null ? usd(pf.solPrice) : "—"}</td><td class="num">${usd2(pf.solValue)}</td></tr>
+        ${rows}</table>
+        <div class="mini" style="margin-top:8px">Read-only — CryptoLife hanya membaca data publik wallet, tidak pernah memegang kunci.</div></div>`;
+    } catch (e) { box.innerHTML = `<div class="err">Gagal memuat portfolio: ${H(e.message)}</div>`; }
+  }
+}
+
+/* ---------- TRUST / SECURITY ---------- */
+(function trustInit() {
+  const content = {
+    privacy: `<h3>Kebijakan Privasi</h3><p class="mini" style="line-height:1.9">CryptoLife tidak memiliki akun, tidak meminta email, dan tidak menjual data. Semua data pengguna (radar aset, goals, hadiah, struk, watchlist) disimpan <b>lokal di browser kamu</b> (localStorage). Data yang keluar dari browser hanya: (1) permintaan harga & data pasar ke CoinGecko API, (2) alamat publik Solana untuk membaca saldo token (read-only). Kami tidak pernah mengirim private key, seed phrase, atau transaksi ke server kami.</p>`,
+    tos: `<h3>Terms of Service</h3><p class="mini" style="line-height:1.9">CryptoLife adalah alat edukasi & produktivitas berbasis data pasar publik. Layanan disediakan "sebagaimana adanya" tanpa jaminan. Angka, konversi token, dan estimasi nilai bisa meleset dari harga eksekusi nyata. Kamu bertanggung jawab penuh atas transaksi yang kamu tanda tangani di wallet sendiri. Demo transaksi berjalan di <b>Solana Devnet</b> dengan token test, bukan aset bernilai.</p>`,
+    security: `<h3>Keamanan & Izin Wallet</h3><p class="mini" style="line-height:1.9">Saat kamu connect wallet (Phantom / Solflare / Backpack), CryptoLife hanya meminta izin <b>membaca alamat publik & saldo</b> (read-only). Transaksi pembayaran hanya dibuat dan ditandatangani <b>oleh wallet kamu sendiri</b> — kami tidak pernah melihat, menyimpan, atau meminta <b>seed phrase / private key</b>. Selalu periksa nominal sebelum menandatangani. Koneksi ke jaringan: Solana <b>Devnet</b> (token test).</p>`,
+  };
+  let m = null;
+  const open = (k) => {
+    if (!m) {
+      m = document.createElement("div");
+      m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:9999";
+      m.innerHTML = '<div id="trust-body" style="background:var(--card,#111);color:var(--foreground,#eee);border:1px solid var(--border,#333);border-radius:16px;padding:24px;max-width:480px;width:90%;font-size:13px"></div>';
+      m.addEventListener("click", (e) => { if (e.target === m) m.style.display = "none"; });
+      document.body.appendChild(m);
+    }
+    $("#trust-body", m).innerHTML = content[k] + '<div style="text-align:right;margin-top:14px"><button class="btn" style="padding:6px 14px;font-size:12px" onclick="this.closest(\'div[style*=fixed]\').style.display=\'none\'">Tutup</button></div>';
+    m.style.display = "flex";
+  };
+  document.addEventListener("click", (e) => { const t = e.target.closest("[data-trust]"); if (t) open(t.dataset.trust); });
+})();
+
+function trustStamp() {
+  const f = document.querySelector("footer");
+  if (!f || f.dataset.stamped) return;
+  f.dataset.stamped = "1";
+  f.innerHTML = `<span>CryptoLife — data pasar live <a href="https://www.coingecko.com" target="_blank" style="color:var(--mint)">CoinGecko API</a> · diperbarui <span id="trust-upd">baru saja</span></span>
+  <span style="display:flex;gap:12px;flex-wrap:wrap">
+    <a href="javascript:void(0)" data-trust="privacy">Privasi</a>
+    <a href="javascript:void(0)" data-trust="tos">Terms of Service</a>
+    <a href="javascript:void(0)" data-trust="security">Keamanan & Izin Wallet</a>
+    <span>Bukan saran keuangan. ⚠️ Risiko crypto tinggi.</span>
+    <span>Tidak pernah meminta seed phrase / private key 🔒</span>
+  </span>`;
+}
+trustStamp();
+setInterval(() => { const u = document.getElementById("trust-upd"); if (u) u.textContent = new Date().toLocaleTimeString("id-ID"); }, 60000);
+
+/* ---------- AI ASSISTANT (data-driven, CoinGecko) ---------- */
+async function AIanswer(q) {
+  const s = q.toLowerCase().trim();
+  const m = await M100();
+  const find = (name) => m.find((c) => c.id === name || c.symbol.toLowerCase() === name.toLowerCase() || c.name.toLowerCase().includes(name.toLowerCase()));
+  const CA_RE = /(1[A-HJ-NP-Za-km-z1-9]{32,}|0x[a-fA-F0-9]{40})/;
+  const caMatch = s.match(CA_RE);
+  const table = (c) => `<table><tr><th></th><th>Harga</th><th>24j</th><th>7d</th><th>30d</th><th>MC</th></tr><tr><td><b>${H(c.name)}</b></td><td class="num">${usd(c.current_price)}</td><td class="num ${cls(c.price_change_percentage_24h)}">${pct(c.price_change_percentage_24h)}</td><td class="num ${cls(c.price_change_percentage_7d_in_currency ?? c.price_change_percentage_7d)}">${pct(c.price_change_percentage_7d_in_currency ?? c.price_change_percentage_7d)}</td><td class="num ${cls(c.price_change_percentage_30d_in_currency ?? c.price_change_percentage_30d)}">${pct(c.price_change_percentage_30d_in_currency ?? c.price_change_percentage_30d)}</td><td class="num">$${(c.market_cap / 1e9).toFixed(2)}B</td></tr></table>`;
+  const riskOf = (c) => {
+    const c24 = c.price_change_percentage_24h || 0, c7 = c.price_change_percentage_7d_in_currency ?? c.price_change_percentage_7d ?? 0, c30 = c.price_change_percentage_30d_in_currency ?? c.price_change_percentage_30d ?? 0;
+    const vol30 = Math.abs(c30) > 25, vol7 = Math.abs(c7) > 12, drop = c24 < -8;
+    const level = drop && vol30 ? "hot" : drop || vol30 || vol7 ? "mid" : "safe";
+    const msg = level === "hot" ? `Risiko tinggi: ${H(c.symbol.toUpperCase())} anjlok ${pct(c24)} hari ini dengan volatilitas 30 hari ${pct(c30)}. Jangan FOMO menambah posisi; periksa berita dulu.`
+      : level === "mid" ? `Waspada: pergerakan 24 jam ${pct(c24)}, 7 hari ${pct(c7)}, 30 hari ${pct(c30)} — volatilitas di atas normal. Ukur posisi dengan dana yang siap berayun.`
+      : `Risiko tergolong wajar: pergerakan 24 jam ${pct(c24)}, 7 hari ${pct(c7)}. Tidak ada sinyal abnormal.`;
+    return `<span class="tag ${level}">${level === "hot" ? "Hati-hati" : level === "mid" ? "Waspada" : "Aman"}</span><div class="mini" style="margin-top:6px;max-width:46ch">${msg}</div>`;
+  };
+  if (caMatch) {
+    const ca = caMatch[0];
+    let hit = null, net = null;
+    for (const n of ["solana", "eth", "base", "arbitrum", "optimism", "avax", "polygon_pos", "bsc"]) {
+      try { const r = await cgFetch("/onchain/networks/" + n + "/tokens/" + encodeURIComponent(ca)); if (r && r.data && r.data.attributes && r.data.attributes.price_usd != null) { hit = r.data; net = n; break; } } catch {}
+    }
+    if (!hit) return `<b>Token tidak terindeks CoinGecko.</b><div class="mini" style="margin-top:6px;line-height:1.8">CA tidak ditemukan di jaringan yang didukung, atau terlalu baru/tak likuid. <b>Sinyal: ekstra hati-hati</b> — tak terindeks sering berarti likuiditas nyaris nol & risiko rugpull tinggi. Coba juga halaman <a href="#/guardian" style="color:var(--mint)">Guardian</a>.</div>`;
+    const a = hit.attributes, liq = Number(a.total_reserve_in_usd) || 0, vol = Number(a.volume_usd) || 0, fdv = Number(a.fdv_usd) || 0;
+    const f = (v) => v >= 1e9 ? "$" + (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : "$" + v.toFixed(0);
+    const flags = [];
+    if (liq < 50000) flags.push("likuiditas sangat tipis (<$50K)");
+    else if (liq < 250000) flags.push("likuiditas tipis (<$250K)");
+    if (vol > 0 && liq > 0 && vol / liq > 10) flags.push("volume/likuiditas tidak normal (indikasi wash trading)");
+    if (fdv > 0 && liq > 0 && fdv / liq > 500) flags.push("FDV >> likuiditas (risiko emisi/dump)");
+    if (!a.coingecko_coin_id) flags.push("tanpa data historis CoinGecko");
+    return `<b>${H(a.name || "Token")}</b> <span class="mini">(${H((a.symbol || "?").toUpperCase())} · ${H(net)})</span>
+      <div class="mini" style="margin:6px 0">Harga ${usd(Number(a.price_usd))} · Likuiditas ${f(liq)} · Vol 24j ${f(vol)} · FDV ${f(fdv)}</div>
+      ${flags.length ? `<span class="tag ${flags.length > 1 ? "hot" : "mid"}">${flags.length > 1 ? "Hati-hati" : "Waspada"}</span><div class="mini" style="margin-top:6px">Sinyal: ${H(flags.join("; "))}.</div>` : `<span class="tag safe">Aman</span><div class="mini" style="margin-top:6px">Struktur pasar terlihat sehat.</div>`}`;
+  }
+  if (/^(hai|halo|hi|hello|menu|bantuan|help|apa yang bisa)/.test(s)) {
+    return `Aku asisten CryptoLife — semua jawaban dihitung dari <b>data live CoinGecko</b>. Coba tanya:<br>• <b>harga bitcoin</b> / "solana naik ya?"<br>• <b>bandingkan sol dan eth</b><br>• <b>pasar hari ini</b> / <b>trending</b><br>• <b>risiko dogecoin</b> atau <b>risiko &lt;tempel CA&gt;</b><br>• <b>gainers / losers</b>`;
+  }
+  if (/pasar|market|global|kapitalisasi|dominance|dominansi|overview/.test(s)) {
+    const g = (await cgFetch("/global")).data;
+    const srt = [...m].sort((a, b) => (b.price_change_percentage_24h || 0) - (a.price_change_percentage_24h || 0));
+    return `<b>Ringkasan pasar:</b><div class="mini" style="margin:6px 0;line-height:1.8">Total MC <b>$${(g.total_market_cap.usd / 1e12).toFixed(3)}T</b> (${pct(g.market_cap_change_percentage_24h_usd)} 24j) · Volume 24j <b>$${(g.total_volume.usd / 1e9).toFixed(2)}B</b> · BTC dominance ${(g.market_cap_percentage.btc).toFixed(1)}%</div>
+      🚀 Gainers: ${srt.slice(0, 3).map((c) => `${H(c.symbol.toUpperCase())} ${pct(c.price_change_percentage_24h)}`).join(", ")}<br>
+      📉 Losers: ${srt.slice(-3).reverse().map((c) => `${H(c.symbol.toUpperCase())} ${pct(c.price_change_percentage_24h)}`).join(", ")}`;
+  }
+  if (/trending|hot|viral/.test(s)) {
+    const tr = (await cgFetch("/search/trending")).coins.slice(0, 7);
+    return `<b>🔥 Trending sekarang:</b><br>` + tr.map((x) => `• ${H(x.item.name)} (${H(x.item.symbol)}) ${x.item.market_cap_rank ? "· rank #" + x.item.market_cap_rank : ""} ${x.item.data && x.item.data.price_change_percentage_24h ? "· " + x.item.data.price_change_percentage_24h.usd + "% 24j" : ""}`).join("<br>") + `<div class="mini" style="margin-top:6px">Trending = koin yang paling banyak dicari di CoinGecko, bukan rekomendasi beli.</div>`;
+  }
+  if (/gainer|naik paling|losers?|anjlok paling|turun paling/.test(s)) {
+    const srt = [...m].sort((a, b) => (b.price_change_percentage_24h || 0) - (a.price_change_percentage_24h || 0));
+    return `<b>🚀 Gainers 24j:</b> ${srt.slice(0, 3).map((c) => `${H(c.name)} ${pct(c.price_change_percentage_24h)}`).join(", ")}<br><b>📉 Losers 24j:</b> ${srt.slice(-3).reverse().map((c) => `${H(c.name)} ${pct(c.price_change_percentage_24h)}`).join(", ")}`;
+  }
+  const cmp = s.match(/(?:bandingkan|compare)\s+([a-z0-9 ]+?)\s+(?:dan|dengan|vs|and)\s+([a-z0-9 ]+)/);
+  if (cmp) {
+    const a = find(cmp[1].trim().replace(/^sol$/i, "solana")), b = find(cmp[2].trim().replace(/^eth$/i, "ethereum"));
+    if (a && b) {
+      const score = (c) => (c.market_cap || 0) + (c.total_volume || 0) * 3 + (c.price_change_percentage_24h > 0 ? 1e9 : 0);
+      const best = score(a) >= score(b) ? a : b;
+      return `<b>${H(a.symbol.toUpperCase())}</b> vs <b>${H(b.symbol.toUpperCase())}</b><table><tr><th></th><th>${H(a.symbol.toUpperCase())}</th><th>${H(b.symbol.toUpperCase())}</th></tr>
+        <tr><td>Harga</td><td class="num">${usd(a.current_price)}</td><td class="num">${usd(b.current_price)}</td></tr>
+        <tr><td>24 jam</td><td class="num ${cls(a.price_change_percentage_24h)}">${pct(a.price_change_percentage_24h)}</td><td class="num ${cls(b.price_change_percentage_24h)}">${pct(b.price_change_percentage_24h)}</td></tr>
+        <tr><td>7 hari</td><td class="num ${cls(a.price_change_percentage_7d_in_currency ?? a.price_change_percentage_7d)}">${pct(a.price_change_percentage_7d_in_currency ?? a.price_change_percentage_7d)}</td><td class="num ${cls(b.price_change_percentage_7d_in_currency ?? b.price_change_percentage_7d)}">${pct(b.price_change_percentage_7d_in_currency ?? b.price_change_percentage_7d)}</td></tr>
+        <tr><td>Market cap</td><td class="num">$${(a.market_cap / 1e9).toFixed(2)}B</td><td class="num">$${(b.market_cap / 1e9).toFixed(2)}B</td></tr></table>
+        <div class="mini" style="margin-top:8px">Skor momentum + likuiditas menempatkan <b>${H(best.symbol.toUpperCase())}</b> lebih kuat hari ini. Ini bukan rekomendasi beli/jual — selalu DYOR.</div>`;
+    }
+    return `Aku tidak mengenali salah satu koinnya. Coba "bandingkan solana dan ethereum".`;
+  }
+  const rk = s.match(/risiko|risk|dangerous|bahaya|aman kah|amanakah/);
+  if (rk) {
+    const nm = s.replace(/risiko|risk|bahaya|aman kah|amanakah|dari|untuk|koin|coin|token|\?/g, "").trim();
+    const c = find(nm || "bitcoin");
+    if (c) return `<b>Analisa risiko ${H(c.name)}</b>${table(c)}<div style="margin-top:8px">${riskOf(c)}</div>`;
+    return `Sebutkan koinnya, mis. "risiko dogecoin", atau tempel CA token.`;
+  }
+  const why = s.match(/kenapa|why|kok|gimana/) ;
+  if (why) {
+    const c = find(s.replace(/kenapa|why|kok|gimana|naik|turun|dong|ya|hari ini|\?/g, "").trim());
+    if (c) {
+      const c24 = c.price_change_percentage_24h || 0, volR = c.total_volume / c.market_cap;
+      return `<b>${H(c.name)}</b> hari ini ${c24 >= 0 ? "naik" : "turun"} ${pct(Math.abs(c24))} → ${usd(c.current_price)}.<div class="mini" style="margin-top:6px;line-height:1.8">Konteks objektif: volume 24j $${((c.total_volume || 0) / 1e9).toFixed(2)}B (${(volR * 100).toFixed(1)}% dari MC), 7 hari ${pct(c.price_change_percentage_7d_in_currency ?? c.price_change_percentage_7d)}, 30 hari ${pct(c.price_change_percentage_30d_in_currency ?? c.price_change_percentage_30d)}. Pergerakan besar biasanya dipicu berita/updated listing — cek berita sebelum bereaksi. Aku menghitung dari data CoinGecko live, bukan prediksi.</div>`;
+    }
+  }
+  const c = find(s.replace(/harga|price|berapa|berapa sih|kurs|sekarang|hari ini|\?/g, "").trim());
+  if (c) return `<b>${H(c.name)} (${H(c.symbol.toUpperCase())})</b>${table(c)}<div style="margin-top:8px">${riskOf(c)}</div>`;
+  return `Hmm, aku belum paham yang itu. Aku bisa: <b>harga &lt;koin&gt;</b>, <b>bandingkan X dan Y</b>, <b>pasar hari ini</b>, <b>trending</b>, <b>gainers</b>, <b>risiko &lt;koin/CA&gt;</b>. Semua dari data live CoinGecko.`;
+}
+async function Assistant(el) {
+  el.innerHTML = `<div class="eyebrow">AI Crypto Assistant</div><h2>Tanya pasar, jawaban dari data live</h2>
+  <p class="lead" style="margin-bottom:18px">Asisten ini menghitung jawaban langsung dari <b>CoinGecko API</b> — harga, movers, trending, risiko, dan perbandingan token. Tempel CA token untuk analisa risiko instan.</p>
+  <div class="split-2"><div class="panel" style="min-height:340px;display:flex;flex-direction:column">
+    <div id="ai-log" style="flex:1;overflow:auto;font-size:13px;line-height:1.8"></div>
+    <div class="row" style="margin-top:12px">
+      <input id="ai-in" type="text" placeholder="mis. bandingkan sol dan eth" style="flex:1;background:transparent;border:1px solid var(--border,#333);color:inherit;border-radius:10px;padding:10px 12px;font:inherit">
+      <button class="btn primary" id="ai-go">Kirim</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+      ${["pasar hari ini", "trending", "harga bitcoin", "bandingkan sol dan eth", "risiko dogecoin"].map((x) => `<button class="btn ghost" data-ai="${H(x)}" style="padding:5px 10px;font-size:11px">${H(x)}</button>`).join("")}
+    </div>
+  </div>
+  <div class="panel out"><div class="mini" style="line-height:2">
+    <b>Contoh pertanyaan:</b><br>
+    • pasar hari ini — ringkasan global + movers<br>
+    • trending — koin paling dicari<br>
+    • bandingkan sol dan eth — tabel perbandingan<br>
+    • risiko dogecoin — sinyal Guardian<br>
+    • tempel CA — analisa onchain token<br>
+    <br>⚠️ Bukan saran keuangan. Semua angka live dari CoinGecko.
+  </div></div></div>`;
+  const log = $("#ai-log", el);
+  const add = (who, html) => { const d = document.createElement("div"); d.style.cssText = "margin-bottom:12px;padding:10px 12px;border-radius:10px;background:var(--bg2,rgba(255,255,255,.04))"; d.innerHTML = `<div class="mini" style="margin-bottom:4px">${who}</div>${html}`; log.appendChild(d); log.scrollTop = log.scrollHeight; };
+  add("🤖 Assistant", await AIanswer("hai"));
+  const ask = async (q) => {
+    if (!q.trim()) return;
+    add("🧑 Kamu", H(q));
+    add("🤖 Assistant", `<div class="loading">Menghitung dari data CoinGecko…</div>`);
+    const html = await AIanswer(q);
+    log.lastChild.innerHTML = `<div class="mini" style="margin-bottom:4px">🤖 Assistant</div>${html}`;
+    log.scrollTop = log.scrollHeight;
+  };
+  $("#ai-go", el).addEventListener("click", () => { ask($("#ai-in", el).value); $("#ai-in", el).value = ""; });
+  $("#ai-in", el).addEventListener("keydown", (e) => { if (e.key === "Enter") { ask($("#ai-in", el).value); $("#ai-in", el).value = ""; } });
+  el.querySelectorAll("[data-ai]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ai)));
 }
 
 /* ---------- SPLITPAY ---------- */
@@ -626,8 +942,8 @@ async function Travel(el) {
 }
 
 /* ---------- router ---------- */
-const ROUTES = { "/": Home, "/splitpay": SplitPay, "/receipt": Receipt, "/gift": Gift, "/translator": Translator, "/spending": Spending, "/guardian": Guardian, "/goals": Goals, "/travel": Travel };
-const NAV = [["/", "Home"], ["/splitpay", "SplitPay"], ["/receipt", "Receipt"], ["/gift", "Gift"], ["/translator", "Translator"], ["/spending", "Spending"], ["/guardian", "Guardian"], ["/goals", "Goals"], ["/travel", "Travel"]];
+const ROUTES = { "/": Home, "/assistant": Assistant, "/splitpay": SplitPay, "/receipt": Receipt, "/gift": Gift, "/translator": Translator, "/spending": Spending, "/guardian": Guardian, "/goals": Goals, "/travel": Travel };
+const NAV = [["/", "Dashboard"], ["/assistant", "AI Assistant"], ["/splitpay", "SplitPay"], ["/receipt", "Receipt"], ["/gift", "Gift"], ["/translator", "Translator"], ["/spending", "Spending"], ["/guardian", "Guardian"], ["/goals", "Goals"], ["/travel", "Travel"]];
 function route() {
   const path = location.hash.replace(/^#/, "") || "/";
   $("#nav").innerHTML = NAV.map(([p, n]) => `<a href="#${p}" class="${p === path ? "on" : ""}">${n}</a>`).join("");

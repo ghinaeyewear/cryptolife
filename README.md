@@ -34,6 +34,19 @@ All prices, changes and volatility data are **live** from the CoinGecko API.
 
 - **Contract Address analysis in Crypto Guardian** — paste any token CA (Solana mint, EVM contract) and the app auto-detects its network across 8 chains, then reports live price, liquidity reserves, 24h volume, FDV/market cap, plus a risk verdict (thin liquidity, abnormal volume/liquidity ratio, FDV-to-liquidity gap, unverified history). Unindexed addresses get an explicit extra-caution warning
 
+## 📊 Market Dashboard
+
+- **Global overview** — total market cap, 24h volume, BTC/ETH dominance, active coins (live CoinGecko `/global`)
+- **Top Gainers & Losers** — top-100 ranked by 24h price change
+- **Trending coins** — CoinGecko trending search, refreshed live
+- **Top-100 table** — price, 24h change, market cap, 24h volume, with ☆ watchlist (saved locally)
+- **Interactive charts** — click any coin for sparkline + 1/7/30/90-day price charts from CoinGecko market_chart
+- **Solana wallet portfolio** — after connecting (Phantom/Solflare/Backpack), the dashboard shows SOL balance, SPL token holdings, and a USD estimate priced via CoinGecko onchain API (read-only)
+
+## 🤖 AI Crypto Assistant
+
+A data-driven assistant that answers in plain Indonesian (or any input) using live CoinGecko data — no hallucinated prices: market summary (`pasar hari ini`), trending, top gainers/losers, price lookup, side-by-side token comparison with momentum/liquidity scoring, risk analysis per coin, and contract-address (CA) onchain risk verdicts (liquidity, wash-trading signals, FDV gap).
+
 ## 🛠 Tech & architecture
 
 - **Frontend:** vanilla HTML/CSS/JS single-page app (hash routing), custom dark "mint" design — no frameworks, no build step

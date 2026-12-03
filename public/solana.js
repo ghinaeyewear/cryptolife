@@ -17,11 +17,51 @@
   function listWallets() {
     const out = [];
     const phantom = window.phantom && window.phantom.solana;
+    const bp = window.backpack || (window.xnft && window.xnft.solana);
     if (phantom) out.push({ name: "Phantom", icon: "👻", p: phantom });
+    if (bp) out.push({ name: "Backpack", icon: "🎒", p: bp });
     if (window.solflare) out.push({ name: "Solflare", icon: "🔥", p: window.solflare });
     if (!phantom && window.solana && window.solana.isPhantom) out.push({ name: "Phantom", icon: "👻", p: window.solana });
+    if (!bp && window.solana && window.solana.isBackpack) out.push({ name: "Backpack", icon: "🎒", p: window.solana });
     if (!window.solflare && window.solana && window.solana.isSolflare) out.push({ name: "Solflare", icon: "🔥", p: window.solana });
     return out;
+  }
+  const MINT_META = { "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": { name: "USD Coin", symbol: "USDC", dec: 6 }, "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": { name: "Tether", symbol: "USDT", dec: 6 }, "So11111111111111111111111111111111111111112": { name: "Wrapped SOL", symbol: "wSOL", dec: 9 }, "4zMMC9rZR5CDhfYqiz8wc7Ufre7CAeu8Zhkopx6PLn7A": { name: "USDC (Devnet)", symbol: "USDC", dec: 6 }, "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": { name: "Bonk", symbol: "BONK", dec: 5 } };
+  async function portfolio(addr) {
+    const w = lib();
+    const conn = new w.Connection(RPC, "confirmed");
+    const pk = new w.PublicKey(addr);
+    const lamports = await conn.getBalance(pk);
+    let solPrice = null;
+    try { const cg = await fetch("https://pro-api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd&x-cg-pro-api-key=CG-7k9W95FiEuFD59BYi5L9Qq2Z").then((r) => r.json()); solPrice = cg && cg.solana ? cg.solana.usd : null; } catch {}
+    const sol = lamports / 1e9;
+    const solValue = solPrice != null ? sol * solPrice : 0;
+    const tokens = [];
+    try {
+      const resp = await conn.getParsedTokenAccountsByOwner(pk, { programId: w.TOKEN_PROGRAM_ID });
+      const mints = [];
+      for (const { account } of resp.value) {
+        const d = account.data.parsed.info;
+        const raw = Number(d.tokenAmount.amount);
+        if (!raw) continue;
+        mints.push({ mint: d.mint, raw, ui: d.tokenAmount.uiAmountString, dec: d.tokenAmount.decimals });
+      }
+      mints.sort((a, b) => (MINT_META[b.mint] ? 1 : 0) - (MINT_META[a.mint] ? 1 : 0)).slice(0, 10).forEach((m0) => {
+        const meta = MINT_META[m0.mint] || { name: m0.mint.slice(0, 4) + "…" + m0.mint.slice(-4), symbol: "", dec: m0.dec };
+        tokens.push({ mint: m0.mint, name: meta.name, symbol: meta.symbol, ui: m0.ui, price: null, value: null, meta });
+      });
+      // price via onchain API (parallel, max 10)
+      await Promise.all(tokens.map(async (t) => {
+        for (const n of ["solana", "eth"]) {
+          try {
+            const r = await fetch("https://pro-api.coingecko.com/api/v3/onchain/networks/" + n + "/tokens/" + encodeURIComponent(t.mint), { headers: { "x-cg-pro-api-key": "CG-7k9W95FiEuFD59BYi5L9Qq2Z" } });
+            if (r.ok) { const j = await r.json(); if (j && j.data && j.data.attributes && j.data.attributes.price_usd != null) { t.price = Number(j.data.attributes.price_usd); t.value = t.price * Number(t.ui); t.name = j.data.attributes.name || t.name; t.symbol = j.data.attributes.symbol || t.symbol; break; } }
+          } catch {}
+        }
+      }));
+    } catch {}
+    const total = solValue + tokens.reduce((s, t) => s + (t.value || 0), 0);
+    return { sol, solPrice, solValue, tokens, total, lamports };
   }
   function explorer(sig) {
     return "https://explorer.solana.com/tx/" + sig + "?cluster=" + CLUSTER;
@@ -172,5 +212,5 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 
-  window.CL = { pay, explorer, provider, listWallets, getBalance, RPC, DEVNET_USDC, CLUSTER };
+  window.CL = { pay, explorer, provider, listWallets, getBalance, portfolio, RPC, DEVNET_USDC, CLUSTER };
 })();

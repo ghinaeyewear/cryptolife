@@ -414,12 +414,81 @@ async function Guardian(el) {
     <button class="btn primary" id="gd-add" style="flex:0 0 auto">Tambah</button>
     <div id="gd-chips" style="flex:2;display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
   </div></div>
+  <div class="panel" style="margin-bottom:18px">
+    <div class="row" style="align-items:end">
+      <div class="field" style="flex:3;margin:0"><label>Analisa Contract Address (CA) — Solana, Ethereum, Base, dst</label>
+        <input id="gd-ca" type="text" placeholder="Tempel mint / contract address, mis. EPjFWdd5…Dt1v atau 0xA0b86991…"></div>
+      <button class="btn primary" id="gd-ca-go" style="flex:0 0 auto">Analisa CA</button>
+    </div>
+    <div id="gd-ca-out" style="margin-top:12px"></div>
+  </div>
   <div id="gd-body" class="loading">Memuat data pasar…</div>`;
   const list = await coins();
   $("#gd-coin").innerHTML = list.map((c) => `<option value="${H(c.id)}">${H(c.name)}</option>`).join("");
   const state = new Set(["bitcoin", "ethereum", "solana", "dogecoin"]);
   const chips = () => { $("#gd-chips").innerHTML = [...state].map((s) => `<span class="chip on">${H(s)} <b style="cursor:pointer" data-rm="${H(s)}">✕</b></span>`).join("") || `<span class="mini">Radar kosong</span>`; };
   $("#gd-add").addEventListener("click", () => { state.size >= 8 ? state.delete(state.values().next().value) : null; state.add($("#gd-coin").value); render(); });
+
+  /* --- Analisa CA (onchain token) --- */
+  const CA_NETS = ["solana", "eth", "base", "arbitrum", "optimism", "avax", "polygon_pos", "bsc"];
+  const caRow = (l, v, c) => `<tr><td>${l}</td><td class="num ${c || ""}">${v}</td></tr>`;
+  async function analyzeCA() {
+    const out = $("#gd-ca-out");
+    const ca = $("#gd-ca").value.trim();
+    if (!ca) { out.innerHTML = `<div class="mini">Masukkan address dulu.</div>`; return; }
+    if (ca.length < 26) { out.innerHTML = `<div class="mini">Address terlihat terlalu pendek — cek lagi.</div>`; return; }
+    out.innerHTML = `<div class="loading">Mencari token di 8 jaringan (Solana, Ethereum, Base, …)…</div>`;
+    let hit = null, net = null;
+    for (const n of CA_NETS) {
+      try {
+        const r = await cgFetch("/onchain/networks/" + n + "/tokens/" + encodeURIComponent(ca));
+        if (r && r.data && r.data.attributes && r.data.attributes.price_usd !== null && r.data.attributes.price_usd !== undefined) { hit = r.data; net = n; break; }
+      } catch {}
+    }
+    if (!hit) {
+      out.innerHTML = `<div class="card"><b>Token tidak terindeks di CoinGecko onchain.</b>
+        <div class="mini" style="margin-top:8px;line-height:1.8">Address tidak ditemukan di jaringan yang didukung (solana, eth, base, arbitrum, optimism, avax, polygon, bsc), atau token terlalu baru/tak likuid.
+        <b style="color:var(--hot,#ff6b6b)">Sinyal Guardian: ekstra hati-hati</b> — token tak terindeks sering berarti likuiditas nyaris nol, risiko honeypot/rugpull tinggi, dan tidak ada data historis untuk diverifikasi.</div></div>`;
+      return;
+    }
+    const a = hit.attributes;
+    const img = a.image_url ? `<img src="${H(a.image_url)}" style="width:28px;height:28px;border-radius:50%;vertical-align:middle;margin-right:8px">` : "";
+    const liq = Number(a.total_reserve_in_usd) || 0, vol = Number(a.volume_usd) || 0, fdv = Number(a.fdv_usd) || 0;
+    const usdF = (v) => v >= 1e9 ? "$" + (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? "$" + (v / 1e3).toFixed(1) + "K" : "$" + v.toFixed(2);
+    const flags = [];
+    if (liq < 50000) flags.push("Likuiditas sangat tipis (<$50K) — harga mudah dimanipulasi & sulit keluar posisi");
+    else if (liq < 250000) flags.push("Likuiditas tipis (<$250K) — slippage besar untuk posisi kecil pun");
+    if (vol > 0 && liq > 0 && vol / liq > 10) flags.push("Volume/likuiditas tinggi tidak normal — indikasi wash trading");
+    if (fdv > 0 && liq > 0 && fdv / liq > 500) flags.push("FDV jauh melebihi likuiditas — supply besar terkunci, risiko emisi/dump");
+    if (!a.coingecko_coin_id) flags.push("Tidak ada data historis CoinGecko — token baru atau tak diverifikasi");
+    const level = flags.length >= 2 ? "hot" : flags.length === 1 ? "mid" : "safe";
+    const msg = level === "hot" ? "HATI-HATI: " + flags[0] + (flags[1] ? ". " + flags[1] : "") : level === "mid" ? flags[0] : "Struktur pasar token ini terlihat sehat: likuiditas memadai, tidak ada sinyal manipulasi.";
+    let hist = "";
+    if (a.coingecko_coin_id) {
+      try {
+        const c = (await apiGet("/coins?ids=" + encodeURIComponent(a.coingecko_coin_id)))[0];
+        if (c) {
+          const c24 = c.price_change_percentage_24h ?? 0, c7 = c.price_change_percentage_7d_in_currency ?? c.price_change_percentage_7d ?? 0, c30 = c.price_change_percentage_30d_in_currency ?? c.price_change_percentage_30d ?? 0;
+          hist = caRow("24 jam", pct(c24), cls(c24)) + caRow("7 hari", pct(c7), cls(c7)) + caRow("30 hari", pct(c30), cls(c30));
+        }
+      } catch {}
+    }
+    out.innerHTML = `<div class="card" style="overflow:auto">
+      <div style="margin-bottom:10px">${img}<b style="font-size:15px">${H(a.name || "Token")}</b> <span class="mini">${H((a.symbol || "?").toUpperCase())} · ${H(net)} · ${H(hit.id)}</span></div>
+      <table>
+        ${caRow("Harga live", usd(parseFloat(a.price_usd)))}
+        ${hist}
+        ${caRow("Likuiditas (reserve)", usdF(liq), liq < 50000 ? "bad" : "")}
+        ${caRow("Volume 24 jam", usdF(vol))}
+        ${fdv ? caRow("FDV", usdF(fdv)) : ""}
+        ${a.market_cap_usd ? caRow("Market cap", usdF(parseFloat(a.market_cap_usd))) : ""}
+        ${caRow("Sinyal Guardian", `<span class="tag ${level}">${level === "hot" ? "Hati-hati" : level === "mid" ? "Waspada" : "Aman"}</span><div class="mini" style="margin-top:5px;max-width:44ch">${H(msg)}</div>`)}
+      </table>
+      ${flags.length > 1 ? `<div class="mini" style="margin-top:8px;line-height:1.8">Semua sinyal: ${flags.map((f) => "• " + H(f)).join("<br>")}</div>` : ""}
+    </div>`;
+  }
+  $("#gd-ca-go").addEventListener("click", analyzeCA);
+  $("#gd-ca").addEventListener("keydown", (e) => { if (e.key === "Enter") analyzeCA(); });
   $("#gd-chips").addEventListener("click", (e) => { const r = e.target.dataset.rm; if (r) { state.delete(r); render(); } });
   async function render() {
     chips();

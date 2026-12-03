@@ -32,6 +32,8 @@ All prices, changes and volatility data are **live** from the CoinGecko API.
 - **Polished wallet UX** — a connect modal that detects Phantom/Solflare, an install fallback with links when no wallet is present, a Devnet badge on the connected address, live SOL balance in the tooltip, disconnect support, and progress states (building → signing → confirming → explorer link) during payment
 - **Devnet-first for judges** — no real funds needed: get devnet SOL from the [Solana faucet](https://faucet.solana.com/) and devnet USDC from [Circle's faucet](https://faucet.circle.com/) (mint `4zMMC9rZR5CDhfYqiz8wc7Ufre7CAeu8Zhkopx6PLn7A`), switch Phantom to Devnet, and the whole flow runs end-to-end
 
+- **Contract Address analysis in Crypto Guardian** — paste any token CA (Solana mint, EVM contract) and the app auto-detects its network across 8 chains, then reports live price, liquidity reserves, 24h volume, FDV/market cap, plus a risk verdict (thin liquidity, abnormal volume/liquidity ratio, FDV-to-liquidity gap, unverified history). Unindexed addresses get an explicit extra-caution warning
+
 ## 🛠 Tech & architecture
 
 - **Frontend:** vanilla HTML/CSS/JS single-page app (hash routing), custom dark "mint" design — no frameworks, no build step
